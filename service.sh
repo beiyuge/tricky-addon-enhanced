@@ -104,18 +104,21 @@ mkdir -p /data/adb/tricky_store/ta-enhanced/bin
 cp -f "$MODPATH/bin/$ABI/resetprop-rs" /data/adb/tricky_store/ta-enhanced/bin/resetprop-rs
 chmod 755 /data/adb/tricky_store/ta-enhanced/bin/resetprop-rs
 
-# Symlink Management
-if [ -f "$MODPATH/action.sh" ] && [ ! -e "$TS/action.sh" ]; then
-    ln -s "$MODPATH/action.sh" "$TS/action.sh" 2>/dev/null || true
-fi
-if [ ! -e "$TS/webroot" ]; then
-    ln -s "$MODPATH/webui" "$TS/webroot" 2>/dev/null || true
-fi
-if [ ! -e "$TS/banner.png" ] && [ -f "$MODPATH/banner.png" ]; then
-    ln -s "$MODPATH/banner.png" "$TS/banner.png" 2>/dev/null || true
-fi
-if [ -f "$TS/module.prop" ] && ! grep -q "^banner=" "$TS/module.prop"; then
-    sed -i '$ a\banner=banner.png' "$TS/module.prop" 2>/dev/null || true
+# Symlink Management (tricky_store slot only -- the original
+# TEESimulator ships its own WebUI and must not get these links)
+if [ -d "$TS" ]; then
+    if [ -f "$MODPATH/action.sh" ] && [ ! -e "$TS/action.sh" ]; then
+        ln -s "$MODPATH/action.sh" "$TS/action.sh" 2>/dev/null || true
+    fi
+    if [ ! -e "$TS/webroot" ]; then
+        ln -s "$MODPATH/webui" "$TS/webroot" 2>/dev/null || true
+    fi
+    if [ ! -e "$TS/banner.png" ] && [ -f "$MODPATH/banner.png" ]; then
+        ln -s "$MODPATH/banner.png" "$TS/banner.png" 2>/dev/null || true
+    fi
+    if [ -f "$TS/module.prop" ] && ! grep -q "^banner=" "$TS/module.prop"; then
+        sed -i '$ a\banner=banner.png' "$TS/module.prop" 2>/dev/null || true
+    fi
 fi
 
 # Heavy support work waits for boot completion in a background subshell —

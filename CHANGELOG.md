@@ -6,6 +6,11 @@
 - **Keybox validator rejected valid Yurikey keyboxes** — three defects in `rust/src/keybox/validate.rs` made `keybox fetch` (and the WebUI badge) reject every recent Yurikey release: EC private keys in SEC1 format (`BEGIN EC PRIVATE KEY`) were only parsed as PKCS#8 and reported as unparseable; the trust anchors lacked Google's RKP attestation root (Key Attestation CA1, EC P-384), so RKP chains reported `root_type: unknown`; and ECDSA chain links signed with a P-384 key over SHA-256 (or P-256 over SHA-384) failed chain verification. The validator now wraps SEC1 keys into PKCS#8 before matching, ships the RKP root anchor alongside the RSA hardware root, verifies cross-curve ECDSA links, and re-wraps single-line PEM bodies that the strict PEM decoder rejects. Verified against Yurikey68: `chain_valid: true`, `root_type: google`, `key_match: matched`, `ok: true` (previously `ok: false`).
 
 
+## v5.54.1 (2026-12-23)
+
+### Bug Fixes
+- **Module removed itself when only the original TEESimulator was installed** — `post-fs-data.sh` treated a missing `/data/adb/modules/tricky_store` directory as "no engine" and marked TA_enhanced for removal. Because `hotinstall.sh` runs `post-fs-data.sh` during installation, the module deleted itself immediately after a successful install on TEESimulator-only devices (no TrickyStore / TrickyStoreOSS / TEESimulator-RS) and vanished from the root manager's module list. The engine-presence check now accepts either the `tricky_store` module slot or the `teesim` module directory (present and not marked for removal); self-removal only happens when neither engine is installed. `service.sh` also guards its tricky_store symlink block with a directory check, so nothing is linked into (or cleaned from) a nonexistent slot.
+
 ## v5.54.0 (2026-12-23)
 
 ### Features

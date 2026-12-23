@@ -25,9 +25,21 @@ while [ -z "$(ls -A /data/adb/modules/ 2>/dev/null)" ]; do
 done
 _pfd_log "Modules directory ready (waited ${_wait_count} iterations)"
 
-# Self-removal if TrickyStore missing
-if [ ! -d "$TS" ] || [ -f "$TS/remove" ]; then
-    _pfd_log "TrickyStore missing or removing - marking self for removal"
+# Self-removal if no attestation engine module is present.
+# Supported engines: the tricky_store module slot (TrickyStore /
+# TrickyStoreOSS / TEESimulator-RS) or the original TEESimulator
+# module (id=teesim). Either one installed and not marked for
+# removal counts as an engine being present.
+TEESIM="/data/adb/modules/teesim"
+_engine_present=0
+for _engine_dir in "$TS" "$TEESIM"; do
+    if [ -d "$_engine_dir" ] && [ ! -f "$_engine_dir/remove" ]; then
+        _engine_present=1
+        break
+    fi
+done
+if [ "$_engine_present" -eq 0 ]; then
+    _pfd_log "No attestation engine found (tricky_store/teesim missing or removing) - marking self for removal"
     if [ -f "$MODPATH/action.sh" ]; then
         # Magisk hidden module: recreate stub at real ID
         rm -rf "/data/adb/modules/TA_enhanced" 2>/dev/null
