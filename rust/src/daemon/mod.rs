@@ -306,7 +306,12 @@ fn create_status_watcher() -> anyhow::Result<RawFd> {
         anyhow::bail!("inotify_init1 failed: {}", std::io::Error::last_os_error());
     }
 
-    let ts_dir = std::ffi::CString::new(TS_DIR)?;
+    // Watch the active engine's data directory: target.txt/security_patch.txt
+    // for the tricky_store slot, config.json for the original TEESimulator.
+    let watch_dir = crate::engine::detect()
+        .map(|e| e.data_dir.to_string_lossy().into_owned())
+        .unwrap_or_else(|| TS_DIR.to_string());
+    let ts_dir = std::ffi::CString::new(watch_dir.clone())?;
     let ts_wd = unsafe {
         libc::inotify_add_watch(
             fd,
@@ -316,7 +321,7 @@ fn create_status_watcher() -> anyhow::Result<RawFd> {
     };
     if ts_wd < 0 {
         unsafe { libc::close(fd); }
-        anyhow::bail!("inotify_add_watch({TS_DIR}) failed: {}", std::io::Error::last_os_error());
+        anyhow::bail!("inotify_add_watch({watch_dir}) failed: {}", std::io::Error::last_os_error());
     }
 
     let boot_hash = std::ffi::CString::new(BOOT_HASH_PATH)?;

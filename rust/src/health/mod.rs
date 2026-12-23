@@ -106,30 +106,46 @@ pub fn detect_engine() -> String {
 }
 
 pub fn is_engine_enabled() -> bool {
-    for dir in [TS_MODULE, TS_MODULE_HIDDEN] {
-        let p = Path::new(dir);
-        if p.is_dir() {
-            return !p.join("disable").exists();
+    for dir in crate::engine::module_dir_candidates() {
+        if dir.is_dir() {
+            return !dir.join("disable").exists();
         }
     }
     false
 }
 
 fn detect_nice_name() -> Option<String> {
-    for dir in [TS_MODULE, TS_MODULE_HIDDEN] {
-        let service_sh = Path::new(dir).join("service.sh");
-        if let Ok(content) = std::fs::read_to_string(&service_sh) {
-            for line in content.lines() {
-                if let Some(pos) = line.find("--nice-name") {
-                    let rest = &line[pos..];
-                    if let Some(name) = rest.split_whitespace().nth(1) {
-                        return Some(name.to_string());
+    let dirs = crate::engine::module_dir_candidates();
+    // TrickyStore / TEESimulator-RS pass --nice-name from service.sh; the
+    // original TEESimulator does it from its `daemon` launcher script.
+    for file in ["service.sh", "daemon"] {
+        for dir in &dirs {
+            if let Ok(content) = std::fs::read_to_string(dir.join(file)) {
+                for line in content.lines() {
+                    if let Some(name) = parse_nice_name(line) {
+                        return Some(name);
                     }
                 }
             }
         }
     }
     None
+}
+
+fn parse_nice_name(line: &str) -> Option<String> {
+    let pos = line.find("--nice-name")?;
+    let rest = line[pos + "--nice-name".len()..].trim_start();
+    let raw = match rest.strip_prefix('=') {
+        Some(eq) => eq.split_whitespace().next()?,
+        None => rest.split_whitespace().next()?,
+    };
+    let name = raw.trim_matches(|c| c == '"' || c == '\'');
+    // Template values such as "teesim-$2" belong to one-shot helper modes,
+    // not to the long-running daemon process.
+    if name.is_empty() || name.contains('$') {
+        return None;
+    }
+    Some(name.to_string())
 }
 
 pub fn write_state(state: &HealthState) -> anyhow::Result<()> {
@@ -158,7 +174,7 @@ pub fn tee_status() -> anyhow::Result<HealthState> {
 }
 
 pub fn check_once(state: &mut HealthState, cfg: &Config) -> anyhow::Result<bool> {
-    if !Path::new(TS_MODULE).is_dir() && !Path::new(TS_MODULE_HIDDEN).is_dir() {
+    if crate::engine::detect().is_none() {
         return Ok(true);
     }
 
@@ -258,8 +274,9 @@ pub fn check_once(state: &mut HealthState, cfg: &Config) -> anyhow::Result<bool>
 pub fn restart_engine(engine_name: &str) -> anyhow::Result<()> {
     let _ = Command::new("killall").arg(engine_name).output();
 
-    let service_sh = [TS_MODULE, TS_MODULE_HIDDEN].iter()
-        .map(|d| Path::new(d).join("service.sh"))
+    let service_sh = crate::engine::module_dir_candidates()
+        .iter()
+        .map(|d| d.join("service.sh"))
         .find(|p| p.exists());
 
     if let Some(sh) = service_sh {

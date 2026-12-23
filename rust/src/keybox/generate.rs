@@ -3,28 +3,27 @@ use rcgen::{Certificate, CertificateParams, DistinguishedName, DnType, PKCS_ECDS
 use rsa::RsaPrivateKey;
 use rsa::pkcs8::EncodePrivateKey;
 
-use std::path::Path;
 use tracing::info;
 
 use crate::platform::fs::atomic_write;
 
-const TARGET_KEYBOX: &str = "/data/adb/tricky_store/keybox.xml";
-const BACKUP_KEYBOX: &str = "/data/adb/tricky_store/keybox.xml.bak";
-
 pub fn generate_and_install() -> Result<()> {
     let xml = generate()?;
 
-    if Path::new(TARGET_KEYBOX).exists() {
-        std::fs::copy(TARGET_KEYBOX, BACKUP_KEYBOX)
+    let target = crate::engine::keybox_path();
+    let backup = crate::engine::keybox_backup_path();
+
+    if target.exists() {
+        std::fs::copy(&target, &backup)
             .context("failed to backup existing keybox")?;
     }
 
-    atomic_write(Path::new(TARGET_KEYBOX), xml.as_bytes())?;
+    atomic_write(&target, xml.as_bytes())?;
 
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        let _ = std::fs::set_permissions(TARGET_KEYBOX, std::fs::Permissions::from_mode(0o644));
+        let _ = std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o644));
     }
 
     info!("device keybox generated and installed");

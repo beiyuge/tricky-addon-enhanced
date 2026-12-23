@@ -6,6 +6,11 @@
 - **Keybox validator rejected valid Yurikey keyboxes** — three defects in `rust/src/keybox/validate.rs` made `keybox fetch` (and the WebUI badge) reject every recent Yurikey release: EC private keys in SEC1 format (`BEGIN EC PRIVATE KEY`) were only parsed as PKCS#8 and reported as unparseable; the trust anchors lacked Google's RKP attestation root (Key Attestation CA1, EC P-384), so RKP chains reported `root_type: unknown`; and ECDSA chain links signed with a P-384 key over SHA-256 (or P-256 over SHA-384) failed chain verification. The validator now wraps SEC1 keys into PKCS#8 before matching, ships the RKP root anchor alongside the RSA hardware root, verifies cross-curve ECDSA links, and re-wraps single-line PEM bodies that the strict PEM decoder rejects. Verified against Yurikey68: `chain_valid: true`, `root_type: google`, `key_match: matched`, `ok: true` (previously `ok: false`).
 
 
+## v5.54.0 (2026-12-23)
+
+### Features
+- **Original TEESimulator (JingMatrix) is now a supported engine** — engine-facing paths were hardcoded to the `tricky_store` module slot, which only TrickyStore, TrickyStoreOSS and TEESimulator-RS occupy. A new engine resolver (`rust/src/engine.rs`) locates the installed engine first: the tricky_store slot keeps priority and behaves exactly as before; otherwise a module with `id=teesim` / `name=TEESimulator` is detected and managed in its own layout (`/data/adb/modules/teesim`, data in `/data/adb/teesim`). Health monitoring now probes the `teesim` daemon (nice-name parsed from the module's `daemon` launcher, including the `--nice-name=` form) and restarts it via its own `service.sh`. Keybox fetch/generate/backup land in `/data/adb/teesim/keybox.xml`. Security patch dates are written into every profile's `patchLevel` in `/data/adb/teesim/config.json` (new `TEESimulator` variant in the patch module) instead of `security_patch.txt`. Target automation and the WebUI applist flow read/write the `default` profile's `apps` array in `config.json` instead of `target.txt`, and status/WebUI reporting (active app count, patch level, keybox check, engine prop) reads from the TEESimulator locations when it is the active engine.
+
 ## v5.53.1 (2026-05-01)
 
 ### Bug Fixes

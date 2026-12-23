@@ -5,6 +5,10 @@ const TARGET_FILE: &str = "/data/adb/tricky_store/target.txt";
 pub(crate) const AUTO_ADDED: &str = "/data/adb/tricky_store/.automation/auto_added.txt";
 
 pub fn read_target() -> anyhow::Result<Vec<String>> {
+    // The original TEESimulator keeps its target apps in config.json profiles.
+    if crate::engine::is_teessim() {
+        return Ok(crate::engine::teessim_apps());
+    }
     let path = Path::new(TARGET_FILE);
     if !path.exists() {
         return Ok(Vec::new());
@@ -19,6 +23,9 @@ pub fn read_target() -> anyhow::Result<Vec<String>> {
 }
 
 pub fn read_target_raw() -> anyhow::Result<Vec<String>> {
+    if crate::engine::is_teessim() {
+        return Ok(crate::engine::teessim_apps());
+    }
     let path = Path::new(TARGET_FILE);
     if !path.exists() {
         return Ok(Vec::new());
@@ -32,11 +39,45 @@ pub fn read_target_raw() -> anyhow::Result<Vec<String>> {
 }
 
 pub fn write_target(entries: &[String]) -> anyhow::Result<()> {
+    if crate::engine::is_teessim() {
+        return write_teessim_target(entries);
+    }
     let mut content = entries.join("\n");
     if !content.is_empty() {
         content.push('\n');
     }
     atomic_write(Path::new(TARGET_FILE), content.as_bytes())
+}
+
+/// TEESimulator has no target.txt: the managed app set is stored as the
+/// `apps` array of the `default` profile in its config.json. The tricky_store
+/// `!`/`?` suffix markers have no TEESimulator equivalent and are stripped.
+fn write_teessim_target(entries: &[String]) -> anyhow::Result<()> {
+    let mut cfg = crate::engine::read_teessim_config()
+        .unwrap_or_else(crate::engine::teessim_default_config);
+
+    let apps: Vec<serde_json::Value> = entries
+        .iter()
+        .map(|e| strip_suffix(e).to_string())
+        .filter(|e| !e.is_empty())
+        .map(serde_json::Value::String)
+        .collect();
+
+    {
+        let profiles = cfg
+            .get_mut("profiles")
+            .and_then(|p| p.as_object_mut())
+            .ok_or_else(|| anyhow::anyhow!("TEESimulator config.json has no profiles object"))?;
+        if !profiles.contains_key("default") {
+            let def = crate::engine::teessim_default_config();
+            profiles.insert("default".into(), def["profiles"]["default"].clone());
+        }
+        if let Some(profile) = profiles.get_mut("default").and_then(|p| p.as_object_mut()) {
+            profile.insert("apps".into(), serde_json::Value::Array(apps));
+        }
+    }
+
+    crate::engine::write_teessim_config(&cfg)
 }
 
 pub fn add_package(pkg: &str, exclude_list: &[String]) -> anyhow::Result<bool> {

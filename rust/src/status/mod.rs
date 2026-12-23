@@ -87,6 +87,21 @@ pub fn build_description(cfg: &Config) -> String {
 }
 
 pub fn count_active_apps() -> u32 {
+    if crate::engine::is_teessim() {
+        let target_pkgs: HashSet<String> = crate::engine::teessim_apps().into_iter().collect();
+        if target_pkgs.is_empty() {
+            return 0;
+        }
+        let installed = match packages::list_all() {
+            Ok(set) => set,
+            Err(_) => return 0,
+        };
+        return target_pkgs
+            .iter()
+            .filter(|pkg| installed.contains(pkg.as_str()))
+            .count() as u32;
+    }
+
     let targets = match std::fs::read_to_string(TARGET_FILE) {
         Ok(c) => c,
         Err(_) => return 0,
@@ -120,6 +135,21 @@ pub fn get_keybox_label(cfg: &Config) -> &'static str {
 }
 
 pub fn get_patch_level() -> String {
+    if crate::engine::is_teessim() {
+        if let Some(cfg) = crate::engine::read_teessim_config() {
+            for key in ["boot", "system"] {
+                if let Some(val) = cfg
+                    .pointer(&format!("/profiles/default/patchLevel/{key}"))
+                    .and_then(|v| v.as_str())
+                {
+                    let trimmed = val.trim();
+                    if !trimmed.is_empty() {
+                        return trimmed.to_string();
+                    }
+                }
+            }
+        }
+    }
     if let Ok(content) = std::fs::read_to_string(SECURITY_PATCH_FILE) {
         for line in content.lines() {
             if let Some(val) = line.strip_prefix("boot=") {

@@ -21,6 +21,8 @@ pub enum TrickyStoreVariant {
     James,
     Standard,
     Legacy,
+    /// Original TEESimulator (JingMatrix): patch levels live in config.json.
+    TeeSim,
 }
 
 impl std::fmt::Display for TrickyStoreVariant {
@@ -29,6 +31,7 @@ impl std::fmt::Display for TrickyStoreVariant {
             Self::James => write!(f, "James"),
             Self::Standard => write!(f, "Standard"),
             Self::Legacy => write!(f, "Legacy"),
+            Self::TeeSim => write!(f, "TEESimulator"),
         }
     }
 }
@@ -93,6 +96,10 @@ pub fn get_vendor_patch_date() -> Option<String> {
 }
 
 pub fn detect_variant() -> TrickyStoreVariant {
+    if crate::engine::is_teessim() {
+        return TrickyStoreVariant::TeeSim;
+    }
+
     let prop_content = std::fs::read_to_string(TS_MODULE_PROP).unwrap_or_default();
 
     if prop_content.contains("James") && !prop_content.contains("beakthoven") {
@@ -148,6 +155,13 @@ fn patch_file_already_matches(variant: &TrickyStoreVariant, dates: &PatchDates) 
             content.contains(&format!("securityPatch = \"{}\"", dates.system))
         }
         TrickyStoreVariant::Legacy => false,
+        TrickyStoreVariant::TeeSim => {
+            let Some(cfg) = crate::engine::read_teessim_config() else { return false; };
+            let Some(pl) = cfg.pointer("/profiles/default/patchLevel") else { return false; };
+            pl.get("system").and_then(|v| v.as_str()) == Some(dates.system.as_str())
+                && pl.get("boot").and_then(|v| v.as_str()) == Some(dates.boot.as_str())
+                && pl.get("vendor").and_then(|v| v.as_str()) == Some(dates.vendor.as_str())
+        }
     }
 }
 
@@ -220,19 +234,68 @@ pub fn show_current() -> Result<String> {
         TrickyStoreVariant::Legacy => {
             output.push_str("config_file: (resetprop only)\n");
         }
+        TrickyStoreVariant::TeeSim => {
+            if let Some(cfg) = crate::engine::read_teessim_config() {
+                if let Some(pl) = cfg.pointer("/profiles/default/patchLevel") {
+                    output.push_str(&format!(
+                        "config_content:\n{}\n",
+                        serde_json::to_string_pretty(pl).unwrap_or_default()
+                    ));
+                }
+            }
+            output.push_str(&format!(
+                "config_file: {}\n",
+                crate::engine::teessim_config_path().display()
+            ));
+        }
     }
 
     Ok(output)
 }
 
 fn write_patch_dates(variant: &TrickyStoreVariant, dates: &PatchDates) -> Result<()> {
+    if matches!(variant, TrickyStoreVariant::TeeSim) {
+        return write_teessim(dates);
+    }
+
     crate::platform::fs::ensure_dir(Path::new(TS_DIR))?;
 
     match variant {
         TrickyStoreVariant::James => write_james(dates),
         TrickyStoreVariant::Standard => write_standard(dates),
         TrickyStoreVariant::Legacy => write_legacy(dates),
+        TrickyStoreVariant::TeeSim => unreachable!(),
     }
+}
+
+fn write_teessim(dates: &PatchDates) -> Result<()> {
+    let mut cfg = crate::engine::read_teessim_config()
+        .unwrap_or_else(crate::engine::teessim_default_config);
+
+    {
+        let profiles = cfg
+            .get_mut("profiles")
+            .and_then(|p| p.as_object_mut())
+            .context("TEESimulator config.json has no profiles object")?;
+        if profiles.is_empty() {
+            let def = crate::engine::teessim_default_config();
+            profiles.insert("default".into(), def["profiles"]["default"].clone());
+        }
+        let patch_level = serde_json::json!({
+            "system": dates.system,
+            "vendor": dates.vendor,
+            "boot": dates.boot,
+        });
+        for profile in profiles.values_mut() {
+            if let Some(obj) = profile.as_object_mut() {
+                obj.insert("patchLevel".into(), patch_level.clone());
+            }
+        }
+    }
+
+    crate::engine::write_teessim_config(&cfg)?;
+    info!("wrote security patch to TEESimulator config.json");
+    Ok(())
 }
 
 fn write_james(dates: &PatchDates) -> Result<()> {

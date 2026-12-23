@@ -3,7 +3,6 @@ use std::path::Path;
 use crate::config::Config;
 use crate::platform::network::wait_for_network;
 
-const TS_DIR: &str = "/data/adb/tricky_store";
 const DATA_DIR: &str = "/data/adb/tricky_store/ta-enhanced";
 
 pub struct TaskBackoff(pub u32);
@@ -98,13 +97,19 @@ impl DaemonTask for AutomationTask {
         if pending.exists() {
             match std::fs::read_to_string(&pending) {
                 Ok(content) => {
-                    let target = Path::new(TS_DIR).join("target.txt");
-                    if let Err(e) = crate::platform::fs::atomic_write(&target, content.as_bytes()) {
+                    // Route through the target writer so the entries land
+                    // wherever the active engine reads them (target.txt for
+                    // the tricky_store slot, config.json for TEESimulator).
+                    let entries: Vec<String> = content
+                        .lines()
+                        .map(|l| l.trim().to_string())
+                        .filter(|l| !l.is_empty())
+                        .collect();
+                    if let Err(e) = crate::automation::target::write_target(&entries) {
                         tracing::warn!("applist.pending apply failed: {e}");
                     } else {
                         let _ = std::fs::remove_file(&pending);
-                        let count = content.lines().filter(|l| !l.is_empty()).count();
-                        tracing::info!("applied applist.pending ({count} entries)");
+                        tracing::info!("applied applist.pending ({} entries)", entries.len());
                     }
                 }
                 Err(e) => tracing::warn!("applist.pending read failed: {e}"),
@@ -180,7 +185,7 @@ impl DaemonTask for KeyboxTask {
     fn run(&mut self, config: &Config, _manager: Option<&str>) -> Result<(), TaskBackoff> {
         if !self.boot_done {
             if !wait_for_network(7) {
-                if Path::new("/data/adb/tricky_store/keybox.xml").exists() {
+                if crate::engine::keybox_path().exists() {
                     tracing::info!("no network at boot, keeping existing keybox");
                     self.boot_done = true;
                     return Ok(());

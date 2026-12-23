@@ -14,8 +14,13 @@ use crate::cli::KeyboxAction;
 use crate::config::Config;
 use crate::platform::fs::atomic_write;
 
-const TARGET_KEYBOX: &str = "/data/adb/tricky_store/keybox.xml";
-const BACKUP_KEYBOX: &str = "/data/adb/tricky_store/keybox.xml.bak";
+fn target_keybox() -> PathBuf {
+    crate::engine::keybox_path()
+}
+
+fn backup_keybox() -> PathBuf {
+    crate::engine::keybox_backup_path()
+}
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -68,15 +73,22 @@ pub fn handle_keybox(action: KeyboxAction, cfg: &Config) -> Result<()> {
         }
         KeyboxAction::Validate { path } => {
             use std::io::Write;
-            let target = path.as_deref().unwrap_or(TARGET_KEYBOX);
-            let report = validate::validate_file_full(Path::new(target))?;
+            let owned_default;
+            let target: &Path = match path.as_deref() {
+                Some(p) => Path::new(p),
+                None => {
+                    owned_default = target_keybox();
+                    &owned_default
+                }
+            };
+            let report = validate::validate_file_full(target)?;
             let mut stdout = std::io::stdout().lock();
             writeln!(stdout, "{}", serde_json::to_string_pretty(&report)?)?;
             stdout.flush()?;
             if report.ok {
                 Ok(())
             } else {
-                bail!("keybox validation failed: {target}")
+                bail!("keybox validation failed: {}", target.display())
             }
         }
         KeyboxAction::SetCustom { path } => {
@@ -174,19 +186,19 @@ pub fn fetch(config: &Config) -> Result<FetchResult> {
 }
 
 pub fn backup() -> Result<()> {
-    let target = Path::new(TARGET_KEYBOX);
+    let target = target_keybox();
     if !target.exists() {
-        bail!("no keybox to backup at {}", TARGET_KEYBOX);
+        bail!("no keybox to backup at {}", target.display());
     }
-    let bak = Path::new(BACKUP_KEYBOX);
+    let bak = backup_keybox();
     if bak.exists() {
-        let bak1 = PathBuf::from(format!("{}.1", BACKUP_KEYBOX));
-        std::fs::rename(bak, &bak1)
+        let bak1 = PathBuf::from(format!("{}.1", bak.display()));
+        std::fs::rename(&bak, &bak1)
             .context("failed to rotate backup")?;
     }
-    std::fs::copy(target, bak)
+    std::fs::copy(&target, &bak)
         .context("failed to create keybox backup")?;
-    info!("keybox backed up to {}", BACKUP_KEYBOX);
+    info!("keybox backed up to {}", bak.display());
     Ok(())
 }
 
@@ -245,19 +257,20 @@ fn build_source_order(preferred: KeyboxSource) -> Vec<KeyboxSource> {
 }
 
 fn install_data(data: &[u8]) -> Result<()> {
-    if Path::new(TARGET_KEYBOX).exists() {
+    let target = target_keybox();
+    if target.exists() {
         if let Err(e) = backup() {
             error!("backup failed before install: {e}");
             bail!("aborting keybox install: backup failed");
         }
     }
-    atomic_write(Path::new(TARGET_KEYBOX), data)
+    atomic_write(&target, data)
         .context("failed to write keybox")?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
         let _ = std::fs::set_permissions(
-            TARGET_KEYBOX,
+            &target,
             std::fs::Permissions::from_mode(0o600),
         );
     }
@@ -265,14 +278,15 @@ fn install_data(data: &[u8]) -> Result<()> {
 }
 
 fn current_keybox_hash() -> Option<String> {
-    let data = std::fs::read(TARGET_KEYBOX).ok()?;
+    let data = std::fs::read(target_keybox()).ok()?;
     let hash = sources::compute_sha256(&data);
     if hash.is_empty() { None } else { Some(hash) }
 }
 
 fn has_valid_existing_keybox() -> bool {
-    Path::new(TARGET_KEYBOX).exists()
-        && validate::validate_file(Path::new(TARGET_KEYBOX)).is_ok()
+    let target = target_keybox();
+    target.exists()
+        && validate::validate_file(&target).is_ok()
 }
 
 fn source_label(s: &KeyboxSource) -> &'static str {

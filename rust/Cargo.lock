@@ -1215,7 +1215,7 @@ dependencies = [
 
 [[package]]
 name = "ta-enhanced"
-version = "5.53.1"
+version = "5.54.0"
 dependencies = [
  "anyhow",
  "base64",
